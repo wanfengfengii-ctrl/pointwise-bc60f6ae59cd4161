@@ -5,6 +5,7 @@ from intake.display_match import list_display_acceptances
 from review.provenance import build_review_entry
 from review.readiness import check_close_readiness
 from script.releases import read_release
+from show.handoff import handoff_receipt
 from show.session import Problem
 
 
@@ -40,10 +41,11 @@ def close_show(store, catalog, ledger, reviews, transport, show, request_id):
         original = reviews.find_by_show(db, show)
         if original is not None:
             return {'show': show, 'review_id': original['review_id']}
-        readiness = check_close_readiness(db, ledger, session)
+        readiness = check_close_readiness(db, ledger, session, store)
         if not readiness.ready:
             raise Problem(409, 'close_not_ready', pending=list(readiness.pending),
-                          missing_screens=list(readiness.missing_screens))
+                          missing_screens=list(readiness.missing_screens),
+                          pending_handoffs=list(readiness.pending_handoffs))
         release = read_release(catalog, session.release_id, db=db)
         accepted = list_display_acceptances(db, show)
         screens = {
@@ -51,9 +53,14 @@ def close_show(store, catalog, ledger, reviews, transport, show, request_id):
             for screen in session.screens
         }
         review_id = f'rev-{uuid4().hex}'
-        reviews.insert_snapshot(db, {
+        snapshot = {
             'review_id': review_id, 'show': show, 'release_id': session.release_id,
-            'close_request_id': request_id, 'last_beat': session.beat, 'screens': screens,
-        })
+            'close_request_id': request_id, 'last_beat': session.beat,
+            'screens': screens,
+        }
+        if session.pilot:
+            snapshot['handoffs'] = [handoff_receipt(item)
+                                    for item in store.done_handoffs(db, show)]
+        reviews.insert_snapshot(db, snapshot)
         store.set_closed(db, show, review_id)
     return {'show': show, 'review_id': review_id}

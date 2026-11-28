@@ -36,8 +36,11 @@ python3 -B -m show.http --data-dir var --port 8765
 | --- | --- |
 | `POST /releases` | 提交 `segments` 列表，每项含 `language`、`segment_id`、`text`、`start`、`end`。语言为 `zh` 或 `es`，两语须各有稿。返回 201、`release_id` 和逐语 `cards`。 |
 | `POST /shows/{show}/load` | 提交 `request_id`、`release_id`、`screens`，如 `{"left":"zh","right":"es"}`。返回逐屏确认及 `ready`。同场按原发行及配置复投可补装。未知发行 404，场次绑定冲突 409。 |
-| `POST /shows/{show}/advance` | 提交 `request_id` 和 `beat`。返回逐屏固定派单、收执或待核。未就绪、跳拍、异参复投、已封场的新拍返回 409。 |
-| `POST /screens/{screen}/blank` | 提交 `show` 和 `request_id`。返本屏停显原执，同号同参可复领；场屏不符或原号异参返回 409。 |
+| `POST /shows/{show}/advance` | 提交 `request_id` 和 `beat`。返回逐屏固定派单、收执或待核。未就绪、跳拍、异参复投、已封场的新拍返回 409。试点另传 `languages`，逐屏列出本拍选中的语言；画面被本屏保显义务阻挡时该屏返回 `status: "blocked"` 和 `blocking_languages`。 |
+| `POST /shows/{show}/protection` | 试点开场提交 `owners`，如 `{"zh":"right","es":"left"}`，返回场号与分工。两屏装妥无在途派单且初始屏实显该语言时可启用；同配置复领，改配置 409。 |
+| `POST /shows/{show}/handoffs` | 提交 `request_id`、`language`、`from_screen`、`to_screen` 办理逐语言接替，返回 `status`（`pending`、`done`、`rejected`）及办成时的 `receipt`。同语一次一笔。 |
+| `GET /shows/{show}/handoffs/{request_id}` | 查已登记接替状态，未知号 404；查询不送显、不承接或解除。 |
+| `POST /screens/{screen}/blank` | 提交 `show` 和 `request_id`。返本屏停显原执，同号同参可复领；场屏不符或原号异参返回 409。被本地保显义务阻挡时返回 409 和 `blocking_languages`。 |
 | `GET /screens/{screen}/receipts/{request_id}` | 从本屏库读取原实显或停显原执。找不到返回 404。 |
 | `GET /screens/{screen}/state?show={show}` | 读取本屏该场已装卡表、现画面和当前实际序号。未装载返回 404。 |
 | `POST /shows/{show}/reports` | 提交 `screen` 和本屏 `request_id`，由场务查回屏端原执并核收。找不到原执返回 404，归属或内容不符返回 409。 |

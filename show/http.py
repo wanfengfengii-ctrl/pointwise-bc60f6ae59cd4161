@@ -18,14 +18,17 @@ from review.lookup import ReviewStore, read_review
 from screen.blank import blank_screen
 from screen.display import apply_display
 from screen.load import load_screen
+from screen.protection import protect_language, release_language
 from screen.receipts import get_receipt, read_receipt_snapshot
-from screen.state import ScreenConflict, ScreenStore
+from screen.state import ScreenBlocked, ScreenConflict, ScreenStore
 from script.catalog import ReleaseCatalog
 from script.intake import InvalidRelease
 from script.releases import freeze_release
 from show.dispatch import advance_show
+from show.handoff import read_handoff_status, request_handoff
 from show.install import install_show
 from show.outbox import DispatchLedger
+from show.protection import enable_protection
 from show.session import Problem, SCREEN_IDS, SessionStore
 
 
@@ -48,17 +51,32 @@ class LocalScreens:
     def __init__(self, stores):
         self.stores = stores
 
+    def _store(self, screen):
+        return self.stores[screen]
+
     def load(self, requested, cards):
-        return load_screen(self.stores[requested.screen], requested, cards)
+        return load_screen(self._store(requested.screen), requested, cards)
 
     def display(self, command):
-        return apply_display(self.stores[command.screen], command)
+        return apply_display(self._store(command.screen), command)
 
     def original(self, screen, request_id):
-        return get_receipt(self.stores[screen], request_id)
+        return get_receipt(self._store(screen), request_id)
 
     def snapshot(self, screen, show):
-        return read_receipt_snapshot(self.stores[screen], show)
+        return read_receipt_snapshot(self._store(screen), show)
+
+    def inspect(self, screen, show):
+        store = self._store(screen)
+        with store.transaction(write=False) as db:
+            state = store.read_screen(db, show, required=False)
+            return None if state is None else store.inspection(state)
+
+    def protect(self, operation):
+        return protect_language(self._store(operation['screen']), operation)
+
+    def release(self, operation):
+        return release_language(self._store(operation['screen']), operation)
 
     def announce_blank(self, receipt, receive):
         receive(receipt)
@@ -85,7 +103,14 @@ class Application:
         )
 
     def _blank(self, screen, show, request_id):
-        receipt = blank_screen(self._screen(screen), show, request_id)
+        store = self._screen(screen)
+        with self.sessions.transaction(write=False) as db:
+            self.sessions.read_show(db, show)
+        try:
+            receipt = blank_screen(store, show, request_id)
+        except ScreenBlocked as error:
+            raise Problem(409, 'screen_obligation_blocked', screen=screen,
+                          blocking_languages=error.blocking_languages()) from error
         self.transport.announce_blank(receipt, lambda reply: self._receive(
             reply, show=show, screen=screen, request_id=request_id, kind='blank',
         ))
@@ -101,7 +126,7 @@ class Application:
             state = store.read_screen(db, show, required=False)
         if state is None:
             raise Problem(404, 'screen_state_not_found', screen=screen, show=show)
-        return state
+        return store.public_state(state)
 
     def _original(self, screen, request_id):
         self._screen(screen)
@@ -127,11 +152,32 @@ class Application:
                     _identifier(body['request_id'], 'request_id'),
                 )
             case 'POST', ['shows', show, 'advance']:
-                _fields(body, 'beat', 'request_id')
+                if set(body) not in ({'beat', 'request_id'}, {'beat', 'request_id', 'languages'}):
+                    raise Problem(422, 'invalid_fields',
+                                  required=['beat', 'request_id', 'languages'])
                 return 200, advance_show(
                     self.sessions, self.catalog, self.ledger, self.transport,
                     _identifier(show, 'show'), body['beat'],
                     _identifier(body['request_id'], 'request_id'),
+                    body.get('languages'),
+                )
+            case 'POST', ['shows', show, 'protection']:
+                _fields(body, 'owners')
+                return 200, enable_protection(
+                    self.sessions, self.ledger, self.transport,
+                    _identifier(show, 'show'), body['owners'],
+                )
+            case 'POST', ['shows', show, 'handoffs']:
+                _fields(body, 'request_id', 'language', 'from_screen', 'to_screen')
+                return 200, request_handoff(
+                    self.sessions, self.transport, _identifier(show, 'show'),
+                    _identifier(body['request_id'], 'request_id'), body['language'],
+                    body['from_screen'], body['to_screen'],
+                )
+            case 'GET', ['shows', show, 'handoffs', request_id]:
+                return 200, read_handoff_status(
+                    self.sessions, _identifier(show, 'show'),
+                    _identifier(request_id, 'request_id'),
                 )
             case 'POST', ['screens', screen, 'blank']:
                 _fields(body, 'show', 'request_id')
@@ -222,6 +268,9 @@ def make_handler(application):
                 status, payload = error.status, error.body
             except InvalidRelease as error:
                 status, payload = 422, {'error': 'invalid_release', 'detail': str(error)}
+            except ScreenBlocked as error:
+                status, payload = 409, {'error': 'screen_obligation_blocked',
+                                        'blocking_languages': error.blocking_languages()}
             except ScreenConflict as error:
                 status, payload = 409, {'error': str(error)}
             data = json.dumps(payload, ensure_ascii=True).encode('utf-8')

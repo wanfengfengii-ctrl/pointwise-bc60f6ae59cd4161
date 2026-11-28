@@ -96,6 +96,55 @@ def main():
             'oracle': '逐个手查 start <= beat < end，按样例原词核对两屏实际画面。',
         }
         print('POINTWISE_SCENARIO ' + json.dumps(evidence, ensure_ascii=False))
+    pilot_demo()
+
+
+def pilot_demo():
+    sample_path = Path(__file__).with_name('samples') / 'handoff.json'
+    sample = json.loads(sample_path.read_text(encoding='utf-8'))
+    show = sample['show']
+    path = f'/shows/{show}'
+    both = {'left': ['zh', 'es'], 'right': ['zh', 'es']}
+    right_no_es = {'left': ['zh', 'es'], 'right': ['zh']}
+    with TemporaryDirectory(prefix='caption-pilot-') as directory:
+        application = build_application(directory)
+        with loopback_server(application) as base:
+            release = expect(base, '/releases', {'segments': sample['segments']}, status=201)
+            expect(base, f'{path}/load', {
+                'release_id': release['release_id'], 'request_id': 'pilot-load',
+                'screens': {'left': 'both', 'right': 'both'},
+            })
+            first = expect(base, f'{path}/advance', {'beat': 1, 'request_id': 'p1', 'languages': both})
+            old_es = first['orders']['right']['receipt']
+            owners = expect(base, f'{path}/protection', sample['protection']['split'])
+            print('保显分工', owners['owners'])
+            expect(base, f'{path}/advance', {'beat': 2, 'request_id': 'p2',
+                                             'languages': right_no_es})
+            pending = expect(base, f'{path}/handoffs', sample['handoffs']['es_to_right'])
+            print('接替待核', pending['status'])
+            blocked = expect(base, '/screens/left/blank', sample['blank_left'], status=409)
+            print('左屏撤下被西语阻挡（旧回告不能放行）', blocked['blocking_languages'])
+            assert expect(base, f'/screens/right/receipts/{old_es["request_id"]}') == old_es
+            expect(base, f'{path}/advance', {'beat': 3, 'request_id': 'p3', 'languages': both})
+            done = expect(base, f'{path}/handoffs', sample['handoffs']['es_to_right'])
+            receipt = done['receipt']
+            print('接替办成', receipt['receipt_id'])
+            origin = expect(base, f'/screens/right/receipts/{receipt["target_request_id"]}')
+            assert origin['beat'] == 3 and origin['frame']['es']['source']['segment_id'] == 'E2'
+            assert receipt['target_request_id'] != old_es['request_id']
+            expect(base, f'{path}/advance', {'beat': 4, 'request_id': 'p4', 'languages': both})
+            still = expect(base, f'{path}/handoffs/es-to-right')
+            assert still['receipt']['target_request_id'] == receipt['target_request_id']
+            cleared = expect(base, '/screens/left/blank', sample['blank_left'])
+            print('源屏解除后可撤', cleared['seq'])
+            closed = expect(base, f'{path}/close', {'request_id': 'pilot-close'})
+            review = expect(base, f'/reviews/{closed["review_id"]}')
+            print('复盘接替', [h['language'] for h in review['handoffs']])
+        with loopback_server(build_application(directory)) as base:
+            assert expect(base, f'/reviews/{closed["review_id"]}') == review
+            assert expect(base, '/screens/left/blank', sample['blank_left']) == cleared
+            assert expect(base, f'{path}/handoffs/es-to-right') == still
+        print('重开接替与复盘', closed['review_id'])
 
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@ import json
 import sqlite3
 
 from screen.receipts import ScreenReceipt
-from screen.state import empty_frame
+from screen.state import is_empty_column, is_split_frame
 from show.session import Problem
 
 
@@ -20,11 +20,17 @@ def initialize_blank_acceptance(db):
     ''')
 
 
+def _blank_frame_ok(frame):
+    if is_split_frame(frame):
+        return all(is_empty_column(column) for column in frame.values())
+    return is_empty_column(frame)
+
+
 def accept_blank_receipt(db, session, receipt):
     if (receipt.kind != 'blank' or receipt.show != session.show
             or session.screens.get(receipt.screen) != receipt.language
             or receipt.release_id != session.release_id
-            or receipt.beat is not None or receipt.frame != empty_frame()):
+            or receipt.beat is not None or not _blank_frame_ok(receipt.frame)):
         raise Problem(409, 'blank_report_mismatch', request_id=receipt.request_id)
     existing = db.execute(
         'SELECT body FROM blank_acceptances WHERE receipt_id = ?', (receipt.receipt_id,)

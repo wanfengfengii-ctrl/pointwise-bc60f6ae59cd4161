@@ -8,6 +8,8 @@ def read_progress(store, ledger, show):
         orders = ledger.list_for_show(db, show)
         accepted = list_display_acceptances(db, show)
         blanks = list_blank_acceptances(db, show)
+        owners = store.read_owners(db, show)
+        handoffs = store.pending_handoffs(db, show)
     screens = {
         screen: {'language': language, 'confirmed': screen in session.confirmed,
                  'display': [], 'blank': [], 'pending': []}
@@ -22,5 +24,9 @@ def read_progress(store, ledger, show):
         screens[receipt.screen]['blank'].append(receipt.to_dict())
     return {
         'show': show, 'release_id': session.release_id, 'beat': session.beat,
-        'ready': session.ready, 'review_id': session.review_id, 'screens': screens,
+        'ready': session.ready, 'review_id': session.review_id,
+        'protected': session.protected,
+        'owners': {language: entry['owner'] for language, entry in owners.items()},
+        'pending_handoffs': [item['request_id'] for item in handoffs],
+        'screens': screens,
     }

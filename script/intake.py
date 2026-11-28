@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 
 LANGUAGES = ('zh', 'es')
+SCREEN_LANGUAGES = ('zh', 'es', 'both')
 
 
 class InvalidRelease(ValueError):

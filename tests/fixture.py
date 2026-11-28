@@ -13,6 +13,11 @@ def day_sample():
     return json.loads(path.read_text(encoding='utf-8'))
 
 
+def handoff_sample():
+    path = Path(__file__).resolve().parents[1] / 'samples' / 'handoff.json'
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
 class GatedScreens(LocalScreens):
     def __init__(self, stores):
         super().__init__(stores)
@@ -27,6 +32,9 @@ class GatedScreens(LocalScreens):
 
     def deliver_held(self, operation, screen):
         return self.held[(operation, screen)].popleft()()
+
+    def replay(self, operation, screen, action):
+        return self._deliver(operation, screen, action)
 
     def _deliver(self, operation, screen, action):
         key = (operation, screen)
@@ -45,6 +53,14 @@ class GatedScreens(LocalScreens):
     def display(self, command):
         deliver = super().display
         return self._deliver('display', command.screen, lambda: deliver(command))
+
+    def protect(self, operation):
+        deliver = super().protect
+        return self._deliver('protect', operation['screen'], lambda: deliver(operation))
+
+    def release(self, operation):
+        deliver = super().release
+        return self._deliver('release', operation['screen'], lambda: deliver(operation))
 
     def announce_blank(self, receipt, receive):
         deliver = super().announce_blank
@@ -93,10 +109,13 @@ class CaptionCase(unittest.TestCase):
         self.assertTrue(self.load(release['release_id'])['ready'])
         return release
 
-    def advance(self, beat, request_id=None, *, show=None, status=200):
+    def advance(self, beat, request_id=None, *, show=None, languages=None, status=200):
         show = self.show if show is None else show
         request_id = f'beat-{beat}' if request_id is None else request_id
-        return self.call(f'/shows/{show}/advance', {'beat': beat, 'request_id': request_id}, status=status)
+        body = {'beat': beat, 'request_id': request_id}
+        if languages is not None:
+            body['languages'] = languages
+        return self.call(f'/shows/{show}/advance', body, status=status)
 
     def blank(self, screen='right', request_id='stop-right', *, show=None, status=200):
         show = self.show if show is None else show
@@ -121,3 +140,29 @@ class CaptionCase(unittest.TestCase):
 
     def review(self, review_id):
         return self.call(f'/reviews/{review_id}')
+
+    # ---- pilot helpers ----
+
+    def ready_pilot(self, *, show=None):
+        sample = handoff_sample()
+        show = self.show if show is None else show
+        release = self.call('/releases', {'segments': sample['segments']}, status=201)
+        loaded = self.load(release['release_id'], show=show,
+                           screens={'left': 'both', 'right': 'both'})
+        self.assertTrue(loaded['ready'])
+        return release, sample
+
+    def enable_protection(self, owners, *, show=None, status=200):
+        show = self.show if show is None else show
+        return self.call(f'/shows/{show}/protection', {'owners': owners}, status=status)
+
+    def handoff(self, request_id, language, from_screen, to_screen, *, show=None, status=200):
+        show = self.show if show is None else show
+        return self.call(f'/shows/{show}/handoffs', {
+            'request_id': request_id, 'language': language,
+            'from_screen': from_screen, 'to_screen': to_screen,
+        }, status=status)
+
+    def handoff_status(self, request_id, *, show=None, status=200):
+        show = self.show if show is None else show
+        return self.call(f'/shows/{show}/handoffs/{request_id}', status=status)
