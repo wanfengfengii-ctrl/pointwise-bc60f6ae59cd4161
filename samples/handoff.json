@@ -1,0 +1,26 @@
+{
+  "show": "map-talk",
+  "segments": [
+    {"language":"zh","segment_id":"Z1","text":"请从图上找到河湾。","start":1,"end":3},
+    {"language":"zh","segment_id":"Z2","text":"接着看桥下的水位线。","start":3,"end":6},
+    {"language":"es","segment_id":"E1","text":"Busquen la curva del río en el mapa.","start":1,"end":3},
+    {"language":"es","segment_id":"E2","text":"Ahora miren la marca del agua bajo el puente.","start":3,"end":6}
+  ],
+  "screens": {"left":"both","right":"both"},
+  "protection": {
+    "split": {"owners":{"zh":"right","es":"left"}},
+    "left": {"owners":{"zh":"left","es":"left"}}
+  },
+  "languages": {
+    "both": {"left":["zh","es"],"right":["zh","es"]},
+    "right_without_es": {"left":["zh","es"],"right":["zh"]},
+    "left_without_es": {"left":["zh"],"right":["zh","es"]}
+  },
+  "handoffs": {
+    "es_to_right": {"request_id":"es-to-right","language":"es","from_screen":"left","to_screen":"right"},
+    "es_to_left": {"request_id":"es-to-left","language":"es","from_screen":"right","to_screen":"left"},
+    "zh_to_right": {"request_id":"zh-to-right","language":"zh","from_screen":"left","to_screen":"right"}
+  },
+  "blank_left": {"show":"map-talk","request_id":"blank-left"},
+  "blank_right": {"show":"map-talk","request_id":"blank-right"}
+}

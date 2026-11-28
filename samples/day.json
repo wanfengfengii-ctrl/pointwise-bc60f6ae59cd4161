@@ -1,0 +1,10 @@
+{
+  "show": "community-talk",
+  "screens": {"left": "zh", "right": "es"},
+  "segments": [
+    {"language": "zh", "segment_id": "Z2", "text": "请看下一张地图。", "start": 3, "end": 5},
+    {"language": "es", "segment_id": "E1", "text": "Bienvenidos al centro comunitario.", "start": 1, "end": 2},
+    {"language": "zh", "segment_id": "Z1", "text": "欢迎来到社区中心。", "start": 1, "end": 3},
+    {"language": "es", "segment_id": "E2", "text": "Miren el siguiente mapa.", "start": 3, "end": 5}
+  ]
+}
